@@ -6,10 +6,11 @@ function authSession(){try{return JSON.parse(localStorage.getItem(AUTH_SESSION_K
 function saveAuthSession(data){if(data.accessToken)localStorage.setItem(AUTH_SESSION_KEY,JSON.stringify({access_token:data.accessToken,refresh_token:data.refreshToken,expires_at:data.expiresAt}));}
 async function api(url,opts={},allowRefresh=true){
     const session=authSession();
-    const send=(currentSession)=>fetch('/api'+url,{credentials:'same-origin',...opts,headers:{'Content-Type':'application/json',...(opts.headers||{}),...(currentSession?.access_token?{Authorization:`Bearer ${currentSession.access_token}`}:{})}});
+    const endpoint=`/api/handler?path=${encodeURIComponent(url.replace(/^\/+/,''))}`;
+    const send=(currentSession)=>fetch(endpoint,{credentials:'same-origin',...opts,headers:{'Content-Type':'application/json',...(opts.headers||{}),...(currentSession?.access_token?{Authorization:`Bearer ${currentSession.access_token}`}:{})}});
     let response=await send(session);
     if(response.status===401&&allowRefresh&&session?.refresh_token&&!url.startsWith('/auth/')){
-        const refreshed=await fetch('/api/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refreshToken:session.refresh_token})});
+        const refreshed=await fetch('/api/handler?path=auth%2Frefresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refreshToken:session.refresh_token})});
         if(refreshed.ok){const refreshedUser=await refreshed.json();saveAuthSession(refreshedUser);user=refreshedUser;syncUser();response=await send(authSession())}
         else localStorage.removeItem(AUTH_SESSION_KEY);
     }

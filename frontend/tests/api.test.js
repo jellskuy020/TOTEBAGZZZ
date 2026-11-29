@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const handler = require('../api/[...path].js');
+const handler = require('../api/handler.js');
 
 const originalFetch = global.fetch;
 process.env.SUPABASE_URL = 'https://project.supabase.co';
@@ -84,6 +84,20 @@ test('password login uses the publishable key without treating it as a bearer to
     assert.equal(res.payload.accessToken, 'user-token');
     assert.equal(calls[0].options.headers.apikey, 'test-anon-key');
     assert.equal(calls[0].options.headers.Authorization, undefined);
+});
+
+test('static Vercel endpoint dispatches nested auth routes from the path query', async () => {
+    let called = false;
+    global.fetch = async () => {
+        called = true;
+        return new Response('{}', { status: 200 });
+    };
+
+    const res = await invoke('POST', '/api/handler?path=auth%2Fregister', { body: {} });
+
+    assert.equal(res.statusCode, 400);
+    assert.match(res.payload.error, /Nama, email, dan password/);
+    assert.equal(called, false);
 });
 
 test('protected endpoints reject requests without a Supabase session', async () => {

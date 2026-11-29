@@ -121,8 +121,10 @@ async function listProducts(activeOnly) {
 }
 
 async function handle(req, res) {
-    const route = new URL(req.url, `https://${req.headers.host || 'localhost'}`).pathname
-        .replace(API_PREFIX, '')
+    const requestUrl = new URL(req.url, `https://${req.headers.host || 'localhost'}`);
+    const routePath = requestUrl.searchParams.get('path')
+        || requestUrl.pathname.replace(API_PREFIX, '');
+    const route = routePath
         .split('/')
         .filter(Boolean)
         .map(decodeURIComponent);
