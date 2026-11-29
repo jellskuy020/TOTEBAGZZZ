@@ -1,14 +1,30 @@
 const $=id=>document.getElementById(id), money=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 let user=null,products=[],cart=[],designImage=null,designX=350,designY=290;
-async function api(url,opts={}){let r=await fetch('/api'+url,{headers:{'Content-Type':'application/json',...(opts.headers||{})},credentials:'same-origin',...opts});let data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||'Permintaan gagal');return data}
+const AUTH_SESSION_KEY='totebagz.supabase.session';
+function authSession(){try{return JSON.parse(localStorage.getItem(AUTH_SESSION_KEY)||'null')}catch{return null}}
+function saveAuthSession(data){if(data.accessToken)localStorage.setItem(AUTH_SESSION_KEY,JSON.stringify({access_token:data.accessToken,refresh_token:data.refreshToken,expires_at:data.expiresAt}));}
+async function api(url,opts={},allowRefresh=true){
+    const session=authSession();
+    const send=(currentSession)=>fetch('/api'+url,{credentials:'same-origin',...opts,headers:{'Content-Type':'application/json',...(opts.headers||{}),...(currentSession?.access_token?{Authorization:`Bearer ${currentSession.access_token}`}:{})}});
+    let response=await send(session);
+    if(response.status===401&&allowRefresh&&session?.refresh_token&&!url.startsWith('/auth/')){
+        const refreshed=await fetch('/api/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refreshToken:session.refresh_token})});
+        if(refreshed.ok){const refreshedUser=await refreshed.json();saveAuthSession(refreshedUser);user=refreshedUser;syncUser();response=await send(authSession())}
+        else localStorage.removeItem(AUTH_SESSION_KEY);
+    }
+    let data=await response.json().catch(()=>({}));
+    if(!response.ok)throw Error(data.error||'Permintaan gagal');
+    saveAuthSession(data);
+    return data;
+}
 function toast(s){$('toast').textContent=s;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2400)}
 function view(id){document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));$(id).classList.add('active');if(id==='cart')renderCart();if(id==='studio')drawDesign();if(id==='points')loadPoints();window.scrollTo({top:0,behavior:'smooth'})}
 document.querySelectorAll('[data-view]').forEach(x=>x.onclick=e=>{e.preventDefault();view(x.dataset.view)});
 $('accountBtn').onclick=()=>view('account');
 function setAuthMode(mode){let loginMode=mode==='login';$('loginForm').hidden=!loginMode;$('registerForm').hidden=loginMode;$('loginTab').classList.toggle('active',loginMode);$('registerTab').classList.toggle('active',!loginMode);$('loginTab').setAttribute('aria-selected',String(loginMode));$('registerTab').setAttribute('aria-selected',String(!loginMode))}
 $('loginTab').onclick=()=>setAuthMode('login');$('registerTab').onclick=()=>setAuthMode('register');$('goRegister').onclick=()=>setAuthMode('register');$('goLogin').onclick=()=>setAuthMode('login');
-async function loadProducts(){try{products=await api('/products')}catch(e){toast('Backend belum aktif. Jalankan Spring Boot dahulu.');return}renderProducts()}
+async function loadProducts(){try{products=await api('/products')}catch(e){toast('Produk belum bisa dimuat. Cek konfigurasi Supabase di Vercel.');return}renderProducts()}
 function card(p){return `<article class="product"><img src="${p.imageUrl||''}" alt="${p.name}"><div><small>${p.category||'TOTEBAGZ'}</small><h3>${p.name}</h3><span class="price">${money(p.price)}</span><button class="btn dark" onclick="addProduct(${p.id})">Tambah ke keranjang</button></div></article>`}
 function renderProducts(list=products){$('homeProducts').innerHTML=list.slice(0,4).map(card).join('');$('shopProducts').innerHTML=list.map(card).join('')}
 $('search').oninput=e=>renderProducts(products.filter(p=>p.name.toLowerCase().includes(e.target.value.toLowerCase())));
@@ -19,8 +35,8 @@ function removeCart(i){cart.splice(i,1);updateCart();renderCart()}
 $('usePoints').oninput=renderCart;
 $('checkout').onclick=async()=>{if(!user){toast('Login dulu sebelum checkout');view('account');return}if(!cart.length)return toast('Keranjang kosong');let address=$('address').value.trim();if(!address)return toast('Isi alamat pengiriman');try{let res=await api('/checkout',{method:'POST',body:JSON.stringify({items:cart.map(x=>({productId:x.productId,quantity:x.quantity,customName:x.name.startsWith('Custom')?x.name:null,designData:x.designData||null})),pointsToUse:Number($('usePoints').value||0),shippingAddress:address})});cart=[];updateCart();$('usePoints').value=0;user.points=res.pointsBalance;syncUser();$('paymentDetails').innerHTML=`<h2>Pesanan #${escapeHtml(res.orderId)} menunggu pembayaran</h2><p>Transfer tepat sejumlah <strong>${money(res.total)}</strong> menggunakan QRIS di bawah ini.</p><img class="qris-image" src="${escapeHtml(res.qrisImageUrl)}" alt="QRIS pembayaran"><p>Pembayaran akan diverifikasi admin secara manual sebelum pesanan diproses.</p><button class="btn dark" data-view="orders" onclick="view('orders')">Lihat pesanan</button>`;view('payment')}catch(e){toast(e.message)}};
 $('login').onclick=async()=>{try{user=await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('loginEmail').value,password:$('loginPassword').value})});syncUser();toast('Login berhasil');view('home')}catch(e){toast(e.message)}};
-$('register').onclick=async()=>{try{user=await api('/auth/register',{method:'POST',body:JSON.stringify({name:$('regName').value,email:$('regEmail').value,password:$('regPassword').value})});syncUser();toast('Akun berhasil dibuat');view('home')}catch(e){toast(e.message)}};
-$('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch(e){}user=null;syncUser();setAuthMode('login');toast('Logout berhasil')};
+$('register').onclick=async()=>{try{const result=await api('/auth/register',{method:'POST',body:JSON.stringify({name:$('regName').value,email:$('regEmail').value,password:$('regPassword').value})});if(result.confirmationRequired){toast(result.message);return}user=result;syncUser();toast('Akun berhasil dibuat');view('home')}catch(e){toast(e.message)}};
+$('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch(e){}localStorage.removeItem(AUTH_SESSION_KEY);user=null;syncUser();setAuthMode('login');toast('Logout berhasil')};
 function syncUser(){ $('accountBtn').textContent=user?user.name.split(' ')[0]:'Login';$('accountStatus').textContent=user?`Login sebagai ${user.name} (${user.role}) · ${user.email}`:'Masuk untuk melihat pesanan dan mengelola akunmu.';$('pointsBadge').textContent=(user?.points||0)+' PTS';$('bigPoints').textContent=(user?.points||0)+' PTS';$('authPanel').hidden=Boolean(user);$('profilePanel').hidden=!user;$('logout').hidden=!user;if(user?.role==='ADMIN'){$('accountBtn').onclick=()=>view('admin')}else $('accountBtn').onclick=()=>view('account')}
 async function loadPoints(){if(!user){$('pointHistory').textContent='Login untuk melihat riwayat poin.';return}try{let tx=await api('/points/history');$('pointHistory').innerHTML=tx.map(t=>`<p>${t.description}: <b>${t.amount>0?'+':''}${t.amount} poin</b></p>`).join('')||'Belum ada transaksi.'}catch(e){$('pointHistory').textContent=e.message}}
 $('loadAdmin').onclick=async()=>{try{let data=await api('/admin/orders');$('adminData').innerHTML='<h3>Pesanan</h3>'+data.map(o=>`<p>#${o.id} · ${o.customerName} (${o.customerEmail}) · ${money(o.total)} · ${o.status}</p>`).join('')||'Belum ada pesanan.'}catch(e){toast(e.message)}};

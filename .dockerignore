@@ -1,9 +1,0 @@
-.git
-.idea
-.vscode
-**/target
-**/dist
-**/.vercel
-.env
-*.iml
-qris.jpeg

@@ -1,0 +1,12 @@
+{
+  "name": "totebagz-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build-vercel.cjs",
+    "test": "node --test"
+  }
+}
