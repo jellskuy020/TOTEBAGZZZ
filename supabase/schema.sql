@@ -91,11 +91,12 @@ grant usage, select on all sequences in schema public to service_role;
 
 insert into public.products (name, description, price, stock, category, image_url)
 values
-    ('Everyday Canvas Tote', 'Totebag kanvas untuk aktivitas harian.', 69000, 40, 'Canvas', 'https://images.unsplash.com/photo-159087682?auto=format&fit=crop&w=600&q=80'),
+    ('Everyday Canvas Tote', 'Totebag kanvas untuk aktivitas harian.', 69000, 40, 'Canvas', 'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=600&q=80'),
     ('Sunday Market Bag', 'Tote ringan untuk jalan santai dan belanja.', 79000, 30, 'Daily', 'https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&fit=crop&w=600&q=80'),
     ('Minimalist Daily Tote', 'Desain minimalis dengan ruang penyimpanan luas.', 85000, 25, 'Minimalist', 'https://images.unsplash.com/photo-1591561954557-26941169b49e?auto=format&fit=crop&w=600&q=80'),
     ('The Workday Tote', 'Tote premium untuk kebutuhan kerja dan kuliah.', 99000, 20, 'Premium', 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=600&q=80')
-on conflict (name) do nothing;
+on conflict (name) do update
+set image_url = excluded.image_url;
 
 create or replace function public.place_order(
     p_customer_id uuid,
