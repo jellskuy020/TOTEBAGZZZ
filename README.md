@@ -8,8 +8,14 @@ Project e-commerce totebag menggunakan frontend HTML/CSS/JavaScript, Vercel Func
 - Checkout QRIS statis manual, reservasi stok, dan riwayat pesanan.
 - TOTEBAGZ Points: setiap Rp10.000 transaksi memperoleh 10 poin; 100 poin ditukar Rp1.000.
 - Custom Design Studio: pilihan warna, teks, font, upload gambar, drag gambar, download preview, dan checkout custom item.
+- Custom Design Studio menyediakan preview 3D totebag yang dapat diputar; warna, teks, dan artwork dari editor 2D tersinkron ke model.
 - Panel customer: edit profil, riwayat pesanan dan status, serta riwayat poin.
 - Panel admin: ringkasan omzet/pesanan/customer/produk, daftar customer, update status pesanan, dan tambah/edit/nonaktifkan produk (akses role ADMIN).
+- Admin dapat menambah produk dengan foto PNG/JPG/WebP (maks. 2 MB) yang diunggah ke Supabase Storage dan deskripsi produk sendiri.
+- Review produk hanya dapat dibuat customer untuk produk dari pesanan yang berstatus `COMPLETED`; rating dan ulasan tampil di detail produk.
+- Chat pesanan real-time berbasis polling antara customer dan admin, dipisahkan per nomor pesanan.
+- Admin wajib mengisi nomor resi saat mengubah pesanan menjadi `SHIPPED`; nomor resi dan tanggal pengiriman tampil di riwayat pesanan customer.
+- Customer dapat memilih JNE, J&T, atau SiCepat saat checkout; ongkir divalidasi server dan ditambahkan ke total pembayaran.
 - Seed produk awal dan akun demo admin/customer.
 
 ## Menjalankan demo Java lokal
@@ -29,13 +35,14 @@ Buka `http://localhost:8080`. Data produk dan akun admin akan dibuat otomatis; s
 Vercel meng-host frontend dan API Functions. Supabase menyediakan Auth dan PostgreSQL. Spring Boot tidak perlu dijalankan untuk deployment ini.
 
 1. Pastikan perubahan project sudah di-push ke GitHub.
-2. Di Supabase, buka **SQL Editor**, tempel seluruh isi `supabase/schema.sql`, lalu jalankan. Script membuat tabel, trigger profil auth, produk awal, dan fungsi transaksi checkout/status pesanan.
+2. Di Supabase, buka **SQL Editor**, tempel seluruh isi `supabase/schema.sql`, lalu jalankan. Script membuat tabel, trigger profil auth, bucket publik `product-images`, produk awal, dan fungsi transaksi checkout/status pesanan.
 3. Pastikan Supabase **Data API** aktif. Aplikasi browser tidak mengakses database langsung; tabel memakai RLS, dan API Vercel memakai service-role key hanya di server.
 4. Di Vercel, import repository dan pilih **Root Directory** `frontend`. `frontend/vercel.json` mengatur build frontend dan folder `frontend/api/` berisi serverless API.
 5. Tambahkan environment variables di **Vercel → Project Settings → Environment Variables**:
    - `SUPABASE_URL` — Project URL, misalnya `https://<project-ref>.supabase.co`.
    - `SUPABASE_ANON_KEY` — Supabase publishable key (atau legacy anon key).
    - `SUPABASE_SERVICE_ROLE_KEY` — legacy `service_role` secret key dari Supabase API Keys. Key ini hanya dipakai serverless API; jangan pernah menaruhnya di frontend, GitHub, atau chat.
+   - `QRIS_STATIC_PAYLOAD` — opsional. Isi dengan payload QRIS statis asli merchant. Kalau tidak diisi, aplikasi memakai payload yang sudah disediakan dari `frontend/assets/qris.jpg`.
 6. Deploy/redeploy Vercel. Tes katalog dan registrasi customer.
 7. Untuk akun admin, daftar lewat website menggunakan email yang dipilih, lalu di Supabase **SQL Editor** jalankan:
    ```sql
@@ -83,6 +90,7 @@ Kredensial ini hanya untuk profil Java demo lokal. Deployment Vercel/Supabase me
 - File desain disimpan sebagai data URL pada detail order; batasi ukuran upload sebelum produksi dan pertimbangkan object storage.
 - UI admin tersedia untuk CRUD produk, status pesanan, ringkasan, dan daftar customer.
 - Gunakan HTTPS, secrets dari environment/secret manager, backup database, dan monitoring.
+- Checkout membuat QRIS dinamis unik berdasarkan nominal pesanan menggunakan konversi TLV/CRC16. Pembayaran tetap memerlukan verifikasi manual admin; QRIS dinamis tidak otomatis memberi status lunas.
 
 ## Struktur
 - `frontend/` — website dan Vercel Functions

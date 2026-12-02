@@ -136,6 +136,55 @@ test('customer sessions cannot access admin endpoints', async () => {
     assert.equal(calls.some(url => url.includes('/rest/v1/orders')), false);
 });
 
+test('admin product image upload stores a validated image in public storage', async () => {
+    const calls = [];
+    global.fetch = async (url, options) => {
+        const requestUrl = String(url);
+        calls.push({ url: requestUrl, options });
+        if (requestUrl.endsWith('/auth/v1/user')) {
+            return new Response(JSON.stringify({ id: 'admin-id' }), { status: 200 });
+        }
+        if (requestUrl.includes('/rest/v1/user_profiles?')) {
+            return new Response(JSON.stringify([{
+                id: 'admin-id',
+                name: 'Admin',
+                email: 'admin@example.com',
+                role: 'ADMIN',
+                points: 0
+            }]), { status: 200 });
+        }
+        if (requestUrl.includes('/storage/v1/object/product-images/')) {
+            return new Response(JSON.stringify({ Key: 'product-images/test.png' }), { status: 200 });
+        }
+        throw new Error(`Unexpected request: ${requestUrl}`);
+    };
+
+    const res = await invoke('POST', '/api/admin/product-images', {
+        authorization: 'Bearer admin-token',
+        body: { image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lJ8AAAAASUVORK5CYII=' }
+    });
+
+    assert.equal(res.statusCode, 201);
+    assert.match(res.payload.imageUrl, /^https:\/\/project\.supabase\.co\/storage\/v1\/object\/public\/product-images\//);
+    const upload = calls.find(call => call.url.includes('/storage/v1/object/product-images/'));
+    assert.equal(upload.options.headers.apikey, 'test-service-role-key');
+    assert.equal(upload.options.headers['Content-Type'], 'image/png');
+    assert.ok(upload.options.body instanceof Uint8Array);
+});
+
+test('product image upload rejects unauthenticated callers', async () => {
+    let called = false;
+    global.fetch = async () => {
+        called = true;
+        return new Response('{}', { status: 200 });
+    };
+    const res = await invoke('POST', '/api/admin/product-images', {
+        body: { image: 'data:image/png;base64,AAAA' }
+    });
+    assert.equal(res.statusCode, 401);
+    assert.equal(called, false);
+});
+
 test('checkout uses the authenticated customer profile rather than a client-supplied id', async () => {
     const calls = [];
     global.fetch = async (url, options) => {
@@ -171,7 +220,9 @@ test('checkout uses the authenticated customer profile rather than a client-supp
             customerId: 'attacker-chosen-id',
             items: [{ customName: 'Custom Tote', quantity: 1 }],
             pointsToUse: 0,
-            shippingAddress: 'Test address'
+            shippingAddress: 'Test address',
+            shippingMethod: 'JNE',
+            shippingCost: 15000
         }
     });
 
@@ -179,4 +230,76 @@ test('checkout uses the authenticated customer profile rather than a client-supp
     const rpcRequest = calls.find(call => call.url.includes('/rpc/place_order'));
     assert.equal(JSON.parse(rpcRequest.options.body).p_customer_id, 'auth-user-id');
     assert.equal(rpcRequest.options.headers.apikey, 'test-service-role-key');
+    assert.equal(res.payload.qrisPayload.slice(-4).length, 4);
+    assert.match(res.payload.qrisImageUrl, /^data:image\/png;base64,/);
+});
+
+test('public product reviews use server-side profile data', async () => {
+    global.fetch = async url => {
+        const requestUrl = String(url);
+        if (requestUrl.includes('/rest/v1/product_reviews')) {
+            return new Response(JSON.stringify([{
+                id: 9,
+                rating: 5,
+                review_text: 'Bagus sekali',
+                created_at: '2026-12-02T10:00:00Z',
+                customer_id: 'customer-id'
+            }]), { status: 200 });
+        }
+        return new Response(JSON.stringify([{ id: 'customer-id', name: 'Sinta' }]), { status: 200 });
+    };
+
+    const res = await invoke('GET', '/api/products/1/reviews');
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload[0].customerName, 'Sinta');
+    assert.equal(res.payload[0].rating, 5);
+});
+
+test('shipping status requires and forwards a tracking number', async () => {
+    const calls = [];
+    global.fetch = async (url, options) => {
+        const requestUrl = String(url);
+        calls.push({ url: requestUrl, options });
+        if (requestUrl.endsWith('/auth/v1/user')) {
+            return new Response(JSON.stringify({ id: 'admin-id' }), { status: 200 });
+        }
+        if (requestUrl.includes('/rest/v1/user_profiles?')) {
+            return new Response(JSON.stringify([{
+                id: 'admin-id',
+                name: 'Admin',
+                email: 'admin@example.com',
+                role: 'ADMIN',
+                points: 0
+            }]), { status: 200 });
+        }
+        return new Response(JSON.stringify({ id: 12, status: 'SHIPPED', trackingNumber: 'JNE123456789' }), { status: 200 });
+    };
+
+    const missing = await invoke('PATCH', '/api/admin/orders/12/status', {
+        authorization: 'Bearer admin-token',
+        body: { status: 'SHIPPED', trackingNumber: '' }
+    });
+    assert.equal(missing.statusCode, 400);
+
+    const res = await invoke('PATCH', '/api/admin/orders/12/status', {
+        authorization: 'Bearer admin-token',
+        body: { status: 'SHIPPED', trackingNumber: ' JNE123456789 ' }
+    });
+    assert.equal(res.statusCode, 200);
+    const rpcRequest = calls.find(call => call.url.includes('/rpc/set_order_status'));
+    assert.equal(JSON.parse(rpcRequest.options.body).p_tracking_number, 'JNE123456789');
+});
+
+test('chat endpoints require authentication', async () => {
+    let called = false;
+    global.fetch = async () => {
+        called = true;
+        return new Response('{}', { status: 200 });
+    };
+
+    const res = await invoke('GET', '/api/orders/12/messages');
+
+    assert.equal(res.statusCode, 401);
+    assert.equal(called, false);
 });

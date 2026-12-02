@@ -12,3 +12,7 @@ fs.rmSync(output, { recursive: true, force: true });
 fs.mkdirSync(output, { recursive: true });
 fs.copyFileSync(path.join(source, 'index.html'), path.join(output, 'index.html'));
 fs.cpSync(path.join(source, 'assets'), path.join(output, 'assets'), { recursive: true });
+fs.copyFileSync(
+    path.join(source, 'node_modules', 'three', 'build', 'three.module.js'),
+    path.join(output, 'assets', 'three.module.js')
+);

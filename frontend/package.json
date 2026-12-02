@@ -8,5 +8,9 @@
   "scripts": {
     "build": "node build-vercel.cjs",
     "test": "node --test"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "three": "^0.187.0"
   }
 }
