@@ -102,7 +102,7 @@ begin
     set email = excluded.email,
         name = excluded.name;
     return new;
-end if;
+end;
 $$;
 
 drop trigger if exists on_auth_user_profile_sync on auth.users;
